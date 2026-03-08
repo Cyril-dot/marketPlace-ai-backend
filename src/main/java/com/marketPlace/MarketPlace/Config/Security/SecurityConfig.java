@@ -52,7 +52,8 @@ public class SecurityConfig {
                                 "/.well-known/**", "/ping",
                                 "/api/v1/products/**",
                                 "/api/v1/users/register", "/api/v1/users/login",
-                                "/api/v1/sellers/register", "/api/v1/sellers/login"
+                                "/api/v1/sellers/register", "/api/v1/sellers/login",
+                                "/test/**"
                         ).permitAll()
 
                         .requestMatchers("/api/meetings/join/guest").permitAll()
