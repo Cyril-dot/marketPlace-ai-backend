@@ -34,12 +34,18 @@ public class UserRegistrationService {
 
     public UserRegistrationResponse registerUser(UserRegistrationRequest request, MultipartFile profilePicImage) throws IOException {
         // now to check if user exists
-        if (!userAlreadyExists(request.getEmail())) {
-         log.error("User with email {} already exists", request.getEmail());
-         throw new RuntimeException("User with email " + request.getEmail() + " already exists");
+        // AFTER (correct):
+        if (userAlreadyExists(request.getEmail())) {
+            log.error("User with email {} already exists", request.getEmail());
+            throw new RuntimeException("User with email " + request.getEmail() + " already exists");
         }
 
-        if (!phoneNumberExists(request.getPhoneNumber())) {
+        if (!isValidGhanaPhoneNumber(request.getPhoneNumber())) {
+            log.error("Invalid phone number format");
+            throw new RuntimeException("Invalid phone number: " + request.getPhoneNumber());
+        }
+
+        if (phoneNumberAlreadyRegistered(request.getPhoneNumber())) {
             log.error("User with phone number {} already exists", request.getPhoneNumber());
             throw new RuntimeException("User with phone number " + request.getPhoneNumber() + " already exists");
         }
@@ -218,4 +224,11 @@ public class UserRegistrationService {
         String regex = "^(\\+233|233|0)(2[0-9]|5[0-9])[0-9]{7}$";
         return phoneNumber != null && phoneNumber.matches(regex);
     }
+
+    private boolean phoneNumberAlreadyRegistered(String phoneNumber) {
+        log.info("checking if phone number exists: {}", phoneNumber);
+        return userRepo.existsByPhoneNumber(phoneNumber);
+    }
+
+
 }

@@ -31,7 +31,7 @@ public class Review {
 
     private Integer rating;
 
-    @Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String comment;
 
     @Builder.Default

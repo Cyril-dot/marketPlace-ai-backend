@@ -33,7 +33,7 @@ public class Message {
     @Enumerated(EnumType.STRING)
     private SenderType senderType;
 
-    @Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String content;
 
     @ManyToOne

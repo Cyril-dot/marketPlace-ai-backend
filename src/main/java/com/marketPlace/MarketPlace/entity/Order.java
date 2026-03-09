@@ -40,7 +40,7 @@ public class Order {
 
     private String deliveryAddress;
 
-    @Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     @Builder.Default

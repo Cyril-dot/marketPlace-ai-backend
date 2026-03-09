@@ -40,8 +40,9 @@ public class User {
 
     private String location;
 
-    @Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String bio;
+
 
     @Enumerated(EnumType.STRING)
     @Builder.Default
@@ -51,6 +52,7 @@ public class User {
     private LocalDateTime updatedAt;
 
 
+    @Builder.Default
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Order> orders = new ArrayList<>();
 }

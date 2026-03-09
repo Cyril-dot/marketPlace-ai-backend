@@ -39,7 +39,7 @@ public class Delivery {
 
     private String recipientPhone;
 
-    @Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String deliveryNotes;
 
     private String trackingNumber;

@@ -79,17 +79,6 @@
 			<scope>runtime</scope>
 		</dependency>
 
-		<!-- FLYWAY -->
-		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-core</artifactId>
-		</dependency>
-
-		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-database-postgresql</artifactId>
-		</dependency>
-
 		<!-- SECURITY -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -128,12 +117,6 @@
 			<scope>runtime</scope>
 		</dependency>
 
-		<!-- THIRD-PARTY -->
-		<dependency>
-			<groupId>com.twilio.sdk</groupId>
-			<artifactId>twilio</artifactId>
-			<version>8.3.0</version>
-		</dependency>
 
 		<dependency>
 			<groupId>com.cloudinary</groupId>

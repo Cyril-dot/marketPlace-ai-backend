@@ -40,26 +40,28 @@ public class Seller {
 
     private String location;
 
-    @Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String sellerBio;
 
 
     private String storeName;
 
-    @jakarta.persistence.Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String storeDescription;
 
     private String businessAddress;
 
     private String taxId;
 
+    @Builder.Default
     private boolean isVerified = true;
+
+    @Builder.Default
+    @OneToMany(mappedBy = "seller", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ProductCategory> productCategories = new ArrayList<>();
 
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 
     private java.time.LocalDateTime updatedAt;
-
-    @OneToMany(mappedBy = "seller", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<ProductCategory> productCategories = new ArrayList<>();
 }

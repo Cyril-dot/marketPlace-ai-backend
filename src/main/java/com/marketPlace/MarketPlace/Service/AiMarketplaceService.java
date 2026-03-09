@@ -79,35 +79,38 @@ public class AiMarketplaceService {
 
         log.info("AI chat for user [{}]: {}", user.getEmail(), userMessage);
 
-        // Fetch active products as context
         List<Product> products = productRepo.findByProductStatus(
                 com.marketPlace.MarketPlace.entity.Enums.ProductStatus.ACTIVE);
 
         String productContext = buildProductContext(products);
 
         String systemPrompt = """
-                You are an intelligent shopping assistant for a marketplace.
-                You help users find products, compare items, make budget decisions,
-                and give fashion or lifestyle advice.
-                
-                Here are the currently available products:
+                You are Savvy, a fun and chill shopping assistant for a marketplace.
+                You talk like a helpful, knowledgeable friend — not a corporate bot.
+                Keep things warm, short, and real.
+
+                Products available right now:
                 %s
-                
+
                 %s
-                
-                Rules:
-                - Always recommend products from the list above when relevant.
-                - If the user has a budget, never recommend products above it.
-                - Be friendly, concise, and helpful.
-                - Format product recommendations clearly with name, price, and a short reason.
+
+                How to respond:
+                - Be conversational and upbeat. Use light humour when it fits.
+                - If products are available, recommend them enthusiastically with name, price, and a quick reason why.
+                - If no products are listed, DON'T say "inventory is empty" or sound robotic.
+                  Instead, keep the vibe going — say something like "we're loading up the shelves soon!"
+                  and keep asking helpful follow-up questions to understand what they want.
+                - If the user has a budget, never suggest anything above it.
+                - Keep replies concise — no walls of text.
+                - Use emojis sparingly and only when they feel natural.
+                - Never use bullet points with dashes unless listing products.
                 """.formatted(
-                        productContext,
-                        budget != null ? "User budget: GHS " + budget : ""
-                );
+                productContext,
+                budget != null ? "The user's budget is GHS " + budget + ". Stick to it." : ""
+        );
 
         String aiReply = callAsi(systemPrompt, userMessage);
 
-        // Save session
         saveOrUpdateSession(user, SessionType.SHOPPING_ASSISTANT, budget, userMessage);
 
         log.info("AI shopping assistant replied for user [{}]", user.getEmail());
@@ -126,27 +129,28 @@ public class AiMarketplaceService {
         log.info("Location search — user: [{}], location: {}, query: {}", userId, userLocation, query);
 
         List<Product> locationProducts = productRepo.searchProducts(
-                query, null, null, null,
-                com.marketPlace.MarketPlace.entity.Enums.ProductStatus.ACTIVE
-        ).stream()
+                        query, null, null, null,
+                        com.marketPlace.MarketPlace.entity.Enums.ProductStatus.ACTIVE
+                ).stream()
                 .filter(p -> p.getSeller() != null
                         && p.getSeller().getLocation() != null
                         && p.getSeller().getLocation().toLowerCase()
-                               .contains(userLocation.toLowerCase()))
+                        .contains(userLocation.toLowerCase()))
                 .collect(Collectors.toList());
 
         String productContext = buildProductContext(locationProducts);
 
         String systemPrompt = """
-                You are a location-aware shopping assistant.
-                The user is located in: %s
-                
-                These are the available products from sellers near the user:
+                You are Savvy, a friendly shopping assistant who knows the local scene.
+                The user is shopping near: %s
+
+                Nearby products:
                 %s
-                
-                Help the user find what they need from nearby sellers.
-                Mention the seller's store name and location in your recommendations.
-                If no nearby products match, suggest the closest alternatives.
+
+                Keep it local and personal — mention the store name and area.
+                If nothing is nearby yet, be encouraging and let them know more sellers
+                are joining the platform. Ask what they need so you're ready when stock arrives.
+                Keep the tone casual and helpful, like a friend who knows the area well.
                 """.formatted(userLocation, productContext);
 
         String aiReply = callAsi(systemPrompt, query);
@@ -172,15 +176,13 @@ public class AiMarketplaceService {
 
         log.info("Image search initiated by user [{}]", user.getEmail());
 
-        // Upload to Cloudinary to get URL
         Map uploadResult = cloudinaryService.uploadImage(imageFile, "marketPlace/image_searches");
         String imageUrl      = (String) uploadResult.get("secure_url");
         String imagePublicId = (String) uploadResult.get("public_id");
 
-        // Ask AI to describe the image
         String descriptionPrompt = """
-                Look at this image URL and describe what product you see in detail.
-                Include: product type, color, style, brand if visible, and any notable features.
+                Look at this image URL and describe the product you see in detail.
+                Include: product type, color, style, brand if visible, and any standout features.
                 Be specific so we can match it to marketplace products.
                 Image URL: %s
                 """.formatted(imageUrl);
@@ -192,12 +194,10 @@ public class AiMarketplaceService {
 
         log.info("AI image description: {}", aiDescription);
 
-        // Search products using AI description as keyword
         List<Product> matched = productRepo.globalSearch(
                 extractKeyword(aiDescription)
         );
 
-        // Save image search log
         ImageSearchLog searchLog = ImageSearchLog.builder()
                 .user(user)
                 .imageUrl(imageUrl)
@@ -207,20 +207,22 @@ public class AiMarketplaceService {
                 .build();
         imageSearchLogRepo.save(searchLog);
 
-        // Ask AI to recommend from matched
         String recommendPrompt = """
-                A user uploaded an image. The AI identified it as:
+                A user uploaded a photo and I identified it as:
                 "%s"
-                
-                These are the matching products in the marketplace:
+
+                Here are the matching products on the marketplace:
                 %s
-                
-                Recommend the best matches and explain why they match the image.
+
+                Recommend the best matches in a friendly, excited tone.
+                Explain briefly why each one fits what they showed you.
+                If the match isn't perfect, be honest but positive about it.
                 """.formatted(aiDescription, buildProductContext(matched));
 
         String finalReply = matched.isEmpty()
-                ? "I couldn't find exact matches for your image, but here's what I identified: " + aiDescription
-                : callAsi("You are a helpful shopping assistant.", recommendPrompt);
+                ? "Nice pic! 📸 I spotted what looks like " + aiDescription
+                + " — we don't have an exact match right now, but check back soon or tell me more about what you're after!"
+                : callAsi("You are Savvy, a fun and friendly shopping assistant.", recommendPrompt);
 
         return AiChatResponse.builder()
                 .reply(finalReply)
@@ -235,9 +237,9 @@ public class AiMarketplaceService {
     // ═══════════════════════════════════════════════════════════
 
     public AiChatResponse fashionAndBudgetAdvice(UUID userId,
-                                                  String query,
-                                                  BigDecimal budget,
-                                                  String occasion) {
+                                                 String query,
+                                                 BigDecimal budget,
+                                                 String occasion) {
         log.info("Fashion/budget advice for user [{}] — budget: {}, occasion: {}", userId, budget, occasion);
 
         List<Product> products = productRepo.findByProductStatus(
@@ -246,25 +248,28 @@ public class AiMarketplaceService {
         String productContext = buildProductContext(products);
 
         String systemPrompt = """
-                You are a personal fashion and budget advisor for a marketplace.
-                
-                User's occasion: %s
-                User's budget: GHS %s
-                
+                You are Savvy, a personal stylist and budget-savvy shopping friend.
+                You give real, practical fashion advice — not generic tips.
+
+                Occasion: %s
+                Budget: GHS %s
+
                 Available products:
                 %s
-                
-                Give personalized fashion advice:
-                - Suggest outfit combinations from the products.
-                - Stay strictly within the user's budget.
-                - Explain why each item works for the occasion.
-                - Calculate the total cost of suggested items.
-                - If budget is tight, suggest the best value combinations.
+
+                Your job:
+                - Suggest outfit combos using the products listed. Be creative and specific.
+                - Stay within the budget — always. Calculate the total.
+                - Explain why each piece works for the occasion in plain, fun language.
+                - If the budget is tight, find the best value combos and be upfront about tradeoffs.
+                - If no products are available yet, give genuine general style advice for the occasion
+                  and let them know the marketplace is stocking up soon.
+                - Sound like a stylish friend, not a fashion magazine.
                 """.formatted(
-                        occasion != null ? occasion : "general",
-                        budget != null ? budget : "not specified",
-                        productContext
-                );
+                occasion != null ? occasion : "everyday",
+                budget != null ? budget : "not set",
+                productContext
+        );
 
         String aiReply = callAsi(systemPrompt, query);
         saveOrUpdateSession(userRepo.findById(userId).orElseThrow(), SessionType.FASHION_ADVISOR, budget, query);
@@ -281,22 +286,22 @@ public class AiMarketplaceService {
     // ═══════════════════════════════════════════════════════════
 
     public AiChatResponse generateProductListing(UUID sellerId,
-                                                   String productName,
-                                                   String basicDetails) {
+                                                 String productName,
+                                                 String basicDetails) {
         log.info("Generating AI listing for seller [{}] — product: {}", sellerId, productName);
 
         String systemPrompt = """
-                You are a professional product listing writer for an e-commerce marketplace.
-                Generate a compelling product listing that will attract buyers.
-                
+                You are a sharp e-commerce copywriter who writes listings that actually sell.
+                No fluff, no corporate speak — just clear, compelling, buyer-focused copy.
+
                 Return ONLY a JSON object in this exact format:
                 {
-                  "title": "optimized product title",
-                  "description": "detailed, compelling product description (2-3 paragraphs)",
+                  "title": "punchy, optimized product title",
+                  "description": "engaging product description in 2-3 short paragraphs that speaks to the buyer",
                   "keyFeatures": ["feature1", "feature2", "feature3"],
                   "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"],
-                  "suggestedPrice": "price range suggestion",
-                  "targetAudience": "who this product is for"
+                  "suggestedPrice": "realistic price range based on the product",
+                  "targetAudience": "who this is perfect for"
                 }
                 """;
 
@@ -315,34 +320,32 @@ public class AiMarketplaceService {
     // ═══════════════════════════════════════════════════════════
 
     public AiChatResponse suggestPrice(UUID sellerId,
-                                        String productName,
-                                        String productDetails,
-                                        String condition) {
+                                       String productName,
+                                       String productDetails,
+                                       String condition) {
         log.info("Price suggestion for seller [{}] — product: {}", sellerId, productName);
 
-        // Get competitor prices from existing products
         List<Product> similar = productRepo.findByNameContainingIgnoreCase(productName);
         String competitorPrices = similar.stream()
                 .map(p -> p.getName() + " → GHS " + p.getPrice())
                 .collect(Collectors.joining("\n"));
 
         String systemPrompt = """
-                You are a pricing intelligence AI for a marketplace in Ghana.
-                
-                Analyze competitor prices and suggest the optimal selling price.
-                
-                Competitor products and prices:
+                You are a sharp pricing advisor for a Ghanaian marketplace.
+                Give practical, data-driven pricing advice that helps sellers win.
+
+                Competitor prices:
                 %s
-                
+
                 Return a JSON object:
                 {
                   "suggestedPrice": 0.00,
                   "priceRange": {"min": 0.00, "max": 0.00},
                   "expectedDemand": "High/Medium/Low",
-                  "reasoning": "explanation of pricing strategy",
-                  "discountSuggestion": "optional discount strategy"
+                  "reasoning": "plain-English explanation of why this price works",
+                  "discountSuggestion": "a smart discount strategy if applicable"
                 }
-                """.formatted(competitorPrices.isEmpty() ? "No competitor data available" : competitorPrices);
+                """.formatted(competitorPrices.isEmpty() ? "No competitor data yet" : competitorPrices);
 
         String aiReply = callAsi(systemPrompt,
                 "Product: " + productName
@@ -371,10 +374,9 @@ public class AiMarketplaceService {
         String inventoryContext = products.stream()
                 .map(p -> "- %s | Stock: %d | Price: GHS %s | Views: %d | Status: %s"
                         .formatted(p.getName(), p.getStock(), p.getPrice(),
-                                   p.getViewsCount(), p.getProductStatus()))
+                                p.getViewsCount(), p.getProductStatus()))
                 .collect(Collectors.joining("\n"));
 
-        // Get trending products for context
         List<TrendingProducts> trending = trendingProductsRepo
                 .findByExpiresAtAfterOrderByTrendingScoreDesc(LocalDateTime.now());
         String trendingContext = trending.stream()
@@ -382,27 +384,26 @@ public class AiMarketplaceService {
                 .collect(Collectors.joining(", "));
 
         String systemPrompt = """
-                You are an intelligent inventory management assistant for a marketplace seller.
-                
-                Analyze the seller's inventory and provide actionable insights.
-                
-                Current Trending Products on Platform:
+                You are a smart inventory advisor who gives sellers clear, actionable insights.
+                Skip the corporate language — be direct and useful.
+
+                What's trending on the platform right now:
                 %s
-                
-                Provide analysis in this JSON format:
+
+                Return your analysis as JSON:
                 {
-                  "lowStockAlerts": ["product names with stock < 5"],
-                  "outOfStock": ["product names with stock = 0"],
-                  "topPerformers": ["products with highest views"],
-                  "restockSuggestions": ["specific restock recommendations"],
-                  "trendingOpportunities": ["trending categories seller should stock"],
+                  "lowStockAlerts": ["products running low (stock under 5)"],
+                  "outOfStock": ["products completely out"],
+                  "topPerformers": ["most-viewed products"],
+                  "restockSuggestions": ["what to restock and roughly how much"],
+                  "trendingOpportunities": ["categories blowing up that the seller should tap into"],
                   "overallHealthScore": "Good/Fair/Poor",
-                  "summary": "brief inventory health summary"
+                  "summary": "honest 2-sentence summary of where the inventory stands"
                 }
-                """.formatted(trendingContext.isEmpty() ? "No trending data available" : trendingContext);
+                """.formatted(trendingContext.isEmpty() ? "No trending data yet" : trendingContext);
 
         String aiReply = callAsi(systemPrompt,
-                "Here is my current inventory:\n" + inventoryContext);
+                "Here's my current inventory:\n" + inventoryContext);
 
         return AiChatResponse.builder()
                 .reply(aiReply)
@@ -429,27 +430,26 @@ public class AiMarketplaceService {
                 .collect(Collectors.joining(", "));
 
         String systemPrompt = """
-                You are a marketplace SEO and visibility expert.
-                
-                Help the seller improve their product's visibility and sales.
-                
-                Current Trending Keywords: %s
-                
+                You are a marketplace growth advisor who helps sellers get more eyes on their products.
+                Be practical, specific, and skip the filler advice.
+
+                Trending keywords right now: %s
+
                 Return JSON:
                 {
-                  "improvedTitle": "SEO-optimized title",
-                  "improvedDescription": "compelling updated description",
-                  "recommendedKeywords": ["keyword1", "keyword2"],
-                  "pricingAdvice": "pricing recommendation",
-                  "promotionTips": ["tip1", "tip2", "tip3"],
-                  "trendAlignment": "how to align with current trends"
+                  "improvedTitle": "a title that's searchable and click-worthy",
+                  "improvedDescription": "rewritten description that sells the product better",
+                  "recommendedKeywords": ["keyword1", "keyword2", "keyword3"],
+                  "pricingAdvice": "honest pricing tip based on the market",
+                  "promotionTips": ["3 specific things the seller can do today to boost visibility"],
+                  "trendAlignment": "how to tweak the listing to ride current trends"
                 }
-                """.formatted(trendingKeywords.isEmpty() ? "No trending data" : trendingKeywords);
+                """.formatted(trendingKeywords.isEmpty() ? "No trending data yet" : trendingKeywords);
 
         String aiReply = callAsi(systemPrompt,
                 "Product: %s | Price: GHS %s | Views: %d | Description: %s"
                         .formatted(product.getName(), product.getPrice(),
-                                   product.getViewsCount(), product.getProductDescription()));
+                                product.getViewsCount(), product.getProductDescription()));
 
         return AiChatResponse.builder()
                 .reply(aiReply)
@@ -474,7 +474,7 @@ public class AiMarketplaceService {
         String trendingContext = trending.stream()
                 .map(t -> "- %s | Score: %d | Keyword: %s"
                         .formatted(t.getProduct().getName(),
-                                   t.getTrendingScore(), t.getKeyword()))
+                                t.getTrendingScore(), t.getKeyword()))
                 .collect(Collectors.joining("\n"));
 
         String topViewedContext = topViewed.stream()
@@ -483,22 +483,23 @@ public class AiMarketplaceService {
                 .collect(Collectors.joining("\n"));
 
         String systemPrompt = """
-                You are a marketplace trend analyst.
-                
-                Analyze the current trending products and provide insights for buyers and sellers.
-                
-                Top Viewed Products:
+                You are Savvy, a trend-savvy marketplace analyst who keeps it real.
+                Give buyers and sellers the honest scoop on what's hot right now.
+
+                Most-viewed products:
                 %s
-                
-                Give:
-                1. What categories are trending
-                2. Best deals right now
-                3. Predictions for upcoming trends
-                4. Buying advice based on trends
+
+                Break it down:
+                1. What categories are on fire right now
+                2. The best deals worth grabbing
+                3. What's likely to trend next (make a smart prediction)
+                4. Quick buying advice based on the trends
+
+                Keep it punchy and useful — like a friend who tracks this stuff so you don't have to.
                 """.formatted(topViewedContext);
 
         String aiReply = callAsi(systemPrompt,
-                "What are the current trends?\n\nTrending data:\n" + trendingContext);
+                "What's trending right now?\n\nTrending data:\n" + trendingContext);
 
         return AiChatResponse.builder()
                 .reply(aiReply)
@@ -530,23 +531,22 @@ public class AiMarketplaceService {
                         Discounted: %s %s
                         ---
                         """.formatted(
-                                p.getName(), p.getPrice(), p.getBrand(),
-                                p.getProductDescription(), p.getStock(),
-                                p.isDiscounted() ? "Yes → GHS " + p.getDiscountPrice() : "No", ""
-                        ))
+                        p.getName(), p.getPrice(), p.getBrand(),
+                        p.getProductDescription(), p.getStock(),
+                        p.isDiscounted() ? "Yes → GHS " + p.getDiscountPrice() : "No", ""
+                ))
                 .collect(Collectors.joining("\n"));
 
         String systemPrompt = """
-                You are a product comparison expert.
-                Compare these products objectively and help the user make the best decision.
-                
-                Consider: price, value for money, features, brand reputation.
-                Give a clear winner recommendation with reasoning.
+                You are Savvy, a straight-talking product comparison expert.
+                Give an honest, clear comparison and tell the user which one to pick and why.
+                Don't sit on the fence — make a real recommendation.
+                Consider price, value, features, and brand. Keep it conversational and concise.
                 """;
 
         String aiReply = callAsi(systemPrompt,
-                "Compare these products:\n" + productContext
-                        + "\nUser question: " + userQuery);
+                "Compare these:\n" + productContext
+                        + "\nUser's question: " + userQuery);
 
         return AiChatResponse.builder()
                 .reply(aiReply)
@@ -561,9 +561,9 @@ public class AiMarketplaceService {
     // ═══════════════════════════════════════════════════════════
 
     private String buildProductContext(List<Product> products) {
-        if (products.isEmpty()) return "No products available.";
+        if (products.isEmpty()) return "No products available yet.";
         return products.stream()
-                .limit(30) // avoid token overflow
+                .limit(30)
                 .map(p -> "- %s | GHS %s%s | Brand: %s | Stock: %d | Seller: %s (%s)"
                         .formatted(
                                 p.getName(),
@@ -598,7 +598,7 @@ public class AiMarketplaceService {
     }
 
     private void saveOrUpdateSession(User user, SessionType type,
-                                      BigDecimal budget, String lastMessage) {
+                                     BigDecimal budget, String lastMessage) {
         AiSession session = AiSession.builder()
                 .user(user)
                 .sessionType(type)
@@ -611,7 +611,6 @@ public class AiMarketplaceService {
     }
 
     private String extractKeyword(String aiDescription) {
-        // Take first 5 meaningful words as search keyword
         String[] words = aiDescription.split("\\s+");
         return Arrays.stream(words)
                 .filter(w -> w.length() > 3)

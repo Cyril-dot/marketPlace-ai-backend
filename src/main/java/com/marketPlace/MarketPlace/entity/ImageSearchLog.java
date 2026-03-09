@@ -33,7 +33,7 @@ public class ImageSearchLog {
     @Column(nullable = false)
     private String imagePublicId;
 
-    @Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String aiDescription;
 
     // ✅ Fixed: ManyToMany for a list of matched products

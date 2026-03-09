@@ -33,7 +33,7 @@ public class Product {
 
     private BigDecimal price;
 
-    @Column(columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "TEXT")
     private String productDescription;
 
     private boolean isDiscounted;
