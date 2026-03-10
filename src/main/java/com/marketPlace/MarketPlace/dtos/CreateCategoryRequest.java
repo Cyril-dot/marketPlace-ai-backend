@@ -1,11 +1,11 @@
-// ─── Create Category Request ──────────────────────────────────────────────────
-
 package com.marketPlace.MarketPlace.dtos;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 @Data
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class CreateCategoryRequest {
 
     @NotBlank(message = "Category name is required")

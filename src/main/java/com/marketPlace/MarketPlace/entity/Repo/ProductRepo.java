@@ -83,4 +83,6 @@ public interface ProductRepo extends JpaRepository<Product, UUID> {
         ORDER BY p.viewsCount DESC
         """)
     List<Product> globalSearch(String keyword);
+
+
 }

@@ -241,6 +241,26 @@ public class UserProductService {
                                                    BigDecimal minPrice,
                                                    BigDecimal maxPrice,
                                                    String categorySlug) {
+
+        boolean noFilters = (keyword == null || keyword.isBlank())
+                && (brand == null || brand.isBlank())
+                && minPrice == null
+                && maxPrice == null
+                && (categorySlug == null || categorySlug.isBlank());
+
+        if (noFilters) {
+            log.info("No filters provided — returning all active products");
+            List<ProductSummaryResponse> all = productRepo.findByProductStatus(ProductStatus.ACTIVE)
+                    .stream()
+                    .map(p -> mapToSummaryResponse(p, categoryRepo.findByProductId(p.getId()).orElse(null)))
+                    .collect(Collectors.toList());
+            return SearchResultResponse.builder()
+                    .keyword(null)
+                    .totalResults(all.size())
+                    .products(all)
+                    .build();
+        }
+
         log.info("Filtered search — keyword: '{}', brand: {}, price: {}-{}, category: {}",
                 keyword, brand, minPrice, maxPrice, categorySlug);
 

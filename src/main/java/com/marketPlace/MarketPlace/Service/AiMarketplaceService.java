@@ -69,6 +69,38 @@ public class AiMarketplaceService {
     }
 
     // ═══════════════════════════════════════════════════════════
+    // PRIVATE HELPER — Match products mentioned in an AI reply
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Scans the AI reply text for product name mentions and returns
+     * matching products so the frontend can show product cards with images.
+     * Falls back to a keyword search on the original user message if nothing
+     * was found in the reply.
+     */
+    private List<ProductSummaryResponse> extractMentionedProducts(
+            String aiReply,
+            String fallbackQuery,
+            List<Product> allProducts) {
+
+        List<Product> mentioned = allProducts.stream()
+                .filter(p -> aiReply.toLowerCase().contains(p.getName().toLowerCase()))
+                .limit(6)
+                .collect(Collectors.toList());
+
+        if (mentioned.isEmpty() && fallbackQuery != null && !fallbackQuery.isBlank()) {
+            mentioned = productRepo.globalSearch(fallbackQuery.trim())
+                    .stream()
+                    .limit(6)
+                    .collect(Collectors.toList());
+        }
+
+        return mentioned.stream()
+                .map(this::mapToProductSummary)
+                .collect(Collectors.toList());
+    }
+
+    // ═══════════════════════════════════════════════════════════
     // 1. AI SHOPPING ASSISTANT — General Chat
     // ═══════════════════════════════════════════════════════════
 
@@ -79,10 +111,10 @@ public class AiMarketplaceService {
 
         log.info("AI chat for user [{}]: {}", user.getEmail(), userMessage);
 
-        List<Product> products = productRepo.findByProductStatus(
+        List<Product> allProducts = productRepo.findByProductStatus(
                 com.marketPlace.MarketPlace.entity.Enums.ProductStatus.ACTIVE);
 
-        String productContext = buildProductContext(products);
+        String productContext = buildProductContext(allProducts);
 
         String systemPrompt = """
                 You are Savvy, a fun and chill shopping assistant for a marketplace.
@@ -104,6 +136,8 @@ public class AiMarketplaceService {
                 - Keep replies concise — no walls of text.
                 - Use emojis sparingly and only when they feel natural.
                 - Never use bullet points with dashes unless listing products.
+                - IMPORTANT: When you mention or recommend products, always use their exact names
+                  as they appear in the product list above — this lets us show product images to the user.
                 """.formatted(
                 productContext,
                 budget != null ? "The user's budget is GHS " + budget + ". Stick to it." : ""
@@ -111,12 +145,17 @@ public class AiMarketplaceService {
 
         String aiReply = callAsi(systemPrompt, userMessage);
 
+        // Match products mentioned in the reply → show cards with images on frontend
+        List<ProductSummaryResponse> products = extractMentionedProducts(aiReply, userMessage, allProducts);
+
+        log.info("AI chat: returning {} product card(s) for user [{}]", products.size(), user.getEmail());
+
         saveOrUpdateSession(user, SessionType.SHOPPING_ASSISTANT, budget, userMessage);
 
-        log.info("AI shopping assistant replied for user [{}]", user.getEmail());
         return AiChatResponse.builder()
                 .reply(aiReply)
                 .sessionType(SessionType.SHOPPING_ASSISTANT.name())
+                .products(products.isEmpty() ? null : products)
                 .timestamp(LocalDateTime.now())
                 .build();
     }
@@ -194,9 +233,7 @@ public class AiMarketplaceService {
 
         log.info("AI image description: {}", aiDescription);
 
-        List<Product> matched = productRepo.globalSearch(
-                extractKeyword(aiDescription)
-        );
+        List<Product> matched = productRepo.globalSearch(extractKeyword(aiDescription));
 
         ImageSearchLog searchLog = ImageSearchLog.builder()
                 .user(user)
@@ -242,10 +279,10 @@ public class AiMarketplaceService {
                                                  String occasion) {
         log.info("Fashion/budget advice for user [{}] — budget: {}, occasion: {}", userId, budget, occasion);
 
-        List<Product> products = productRepo.findByProductStatus(
+        List<Product> allProducts = productRepo.findByProductStatus(
                 com.marketPlace.MarketPlace.entity.Enums.ProductStatus.ACTIVE);
 
-        String productContext = buildProductContext(products);
+        String productContext = buildProductContext(allProducts);
 
         String systemPrompt = """
                 You are Savvy, a personal stylist and budget-savvy shopping friend.
@@ -265,6 +302,7 @@ public class AiMarketplaceService {
                 - If no products are available yet, give genuine general style advice for the occasion
                   and let them know the marketplace is stocking up soon.
                 - Sound like a stylish friend, not a fashion magazine.
+                - IMPORTANT: Use exact product names from the list above so product cards can be shown.
                 """.formatted(
                 occasion != null ? occasion : "everyday",
                 budget != null ? budget : "not set",
@@ -272,11 +310,16 @@ public class AiMarketplaceService {
         );
 
         String aiReply = callAsi(systemPrompt, query);
+
+        // Match products mentioned in the fashion advice reply
+        List<ProductSummaryResponse> products = extractMentionedProducts(aiReply, query, allProducts);
+
         saveOrUpdateSession(userRepo.findById(userId).orElseThrow(), SessionType.FASHION_ADVISOR, budget, query);
 
         return AiChatResponse.builder()
                 .reply(aiReply)
                 .sessionType(SessionType.FASHION_ADVISOR.name())
+                .products(products.isEmpty() ? null : products)
                 .timestamp(LocalDateTime.now())
                 .build();
     }
@@ -545,8 +588,7 @@ public class AiMarketplaceService {
                 """;
 
         String aiReply = callAsi(systemPrompt,
-                "Compare these:\n" + productContext
-                        + "\nUser's question: " + userQuery);
+                "Compare these:\n" + productContext + "\nUser's question: " + userQuery);
 
         return AiChatResponse.builder()
                 .reply(aiReply)

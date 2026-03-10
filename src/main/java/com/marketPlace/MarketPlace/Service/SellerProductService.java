@@ -43,16 +43,19 @@ public class SellerProductService {
 
         log.info("Seller [{}] creating category: {}", seller.getStoreName(), request.getName());
 
+        String slug = (request.getSlug() != null && !request.getSlug().isBlank())
+                ? request.getSlug().toLowerCase()
+                : request.getName().toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+
         if (categoryRepo.existsByNameIgnoreCase(request.getName())) {
             log.warn("Category already exists: {}", request.getName());
             throw new RuntimeException("Category '" + request.getName() + "' already exists");
         }
-        if (categoryRepo.existsBySlug(request.getSlug())) {
-            log.warn("Category slug already exists: {}", request.getSlug());
-            throw new RuntimeException("Slug '" + request.getSlug() + "' is already taken");
+        if (categoryRepo.existsBySlug(slug)) {
+            log.warn("Category slug already exists: {}", slug);
+            throw new RuntimeException("Slug '" + slug + "' is already taken");
         }
 
-        // Upload category icon if provided
         CategoryIcon icon = null;
         if (iconFile != null && !iconFile.isEmpty()) {
             Map uploadResult = cloudinaryService.uploadImage(iconFile, "marketPlace/category_icons");
@@ -65,7 +68,7 @@ public class SellerProductService {
 
         ProductCategory category = ProductCategory.builder()
                 .name(request.getName())
-                .slug(request.getSlug().toLowerCase())
+                .slug(slug)
                 .icon(icon)
                 .seller(seller)
                 .build();
@@ -86,10 +89,13 @@ public class SellerProductService {
 
         log.info("Updating category [{}] for seller [{}]", category.getName(), sellerId);
 
-        category.setName(request.getName());
-        category.setSlug(request.getSlug().toLowerCase());
+        String slug = (request.getSlug() != null && !request.getSlug().isBlank())
+                ? request.getSlug().toLowerCase()
+                : request.getName().toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
 
-        // Replace icon if new one provided
+        category.setName(request.getName());
+        category.setSlug(slug);
+
         if (iconFile != null && !iconFile.isEmpty()) {
             if (category.getIcon() != null) {
                 cloudinaryService.deleteImage(category.getIcon().getImagePublicId());
@@ -150,7 +156,6 @@ public class SellerProductService {
 
         log.info("Seller [{}] adding product: {}", seller.getStoreName(), request.getName());
 
-        // ✅ If not discounted, force discount price to null
         BigDecimal discountPrice = request.isDiscounted() ? request.getDiscountPrice() : null;
 
         if (request.isDiscounted() && (request.getDiscountPrice() == null
@@ -173,11 +178,9 @@ public class SellerProductService {
 
         Product saved = productRepo.save(product);
 
-        // Link product to category
         category.setProduct(saved);
         categoryRepo.save(category);
 
-        // Upload images
         if (images != null && !images.isEmpty()) {
             List<ProductImage> productImages = uploadImages(images, saved, 0);
             productImageRepo.saveAll(productImages);
@@ -189,7 +192,6 @@ public class SellerProductService {
 
         return mapToCreateProductResponse(saved, category);
     }
-
 
     // ── UPDATE PRODUCT ───────────────────────────────────────
     @Transactional
@@ -210,7 +212,6 @@ public class SellerProductService {
         if (request.getIsDiscounted() != null)       product.setDiscounted(request.getIsDiscounted());
         if (request.getDiscountPrice() != null)      product.setDiscountPrice(request.getDiscountPrice());
 
-        // Update category if changed
         ProductCategory category = categoryRepo.findByProductId(productId).orElse(null);
         if (request.getCategoryId() != null) {
             category = findCategoryById(request.getCategoryId());
@@ -220,7 +221,6 @@ public class SellerProductService {
             log.info("Product category updated to [{}]", category.getName());
         }
 
-        // Delete specific images
         if (request.getImageIdsToDelete() != null && !request.getImageIdsToDelete().isEmpty()) {
             for (Long imageId : request.getImageIdsToDelete()) {
                 productImageRepo.findById(imageId).ifPresent(img -> {
@@ -236,7 +236,6 @@ public class SellerProductService {
             product.getImages().removeIf(img -> request.getImageIdsToDelete().contains(img.getId()));
         }
 
-        // Upload new images
         if (newImages != null && !newImages.isEmpty()) {
             int maxOrder = product.getImages().stream()
                     .mapToInt(ProductImage::getDisplayOrder)
@@ -319,10 +318,30 @@ public class SellerProductService {
 
         log.info("Deleting product [{}] for seller [{}]", product.getName(), sellerId);
 
+        // ── Step 1: Delete all Cloudinary images ──────────────
         for (ProductImage img : product.getImages()) {
-            cloudinaryService.deleteImage(img.getImagePublicId());
+            try {
+                cloudinaryService.deleteImage(img.getImagePublicId());
+            } catch (Exception e) {
+                // Log but don't block deletion if Cloudinary fails
+                log.warn("Failed to delete Cloudinary image [{}]: {}", img.getImagePublicId(), e.getMessage());
+            }
         }
 
+        // ── Step 2: Delete product_images rows ────────────────
+        productImageRepo.deleteByProductId(productId);
+        product.getImages().clear();
+
+        // ── Step 3: Unlink product from product_category ──────
+        // This nullifies the FK in product_category before we delete the product row,
+        // which prevents the "fk2k3smhbruedlcrvu6clued06x" constraint violation.
+        categoryRepo.findByProductId(productId).ifPresent(cat -> {
+            cat.setProduct(null);
+            categoryRepo.save(cat);
+            log.info("Unlinked product [{}] from category [{}]", product.getName(), cat.getName());
+        });
+
+        // ── Step 4: Now safe to delete the product ────────────
         productRepo.delete(product);
         log.info("Product deleted: [{}]", product.getName());
         return "Product '" + product.getName() + "' deleted successfully";
@@ -356,16 +375,11 @@ public class SellerProductService {
                 .collect(Collectors.toList());
     }
 
-
-
-
-
     // ── VIEW PRODUCT DETAILS ─────────────────────────────────
     @Transactional
     public ProductDetailsResponse getProductDetails(UUID productId) {
         Product product = findProductById(productId);
 
-        // Increment view count
         productRepo.incrementViewCount(productId);
         product.setViewsCount(product.getViewsCount() + 1);
         productRepo.save(product);
@@ -374,7 +388,6 @@ public class SellerProductService {
         ProductCategory category = categoryRepo.findByProductId(productId).orElse(null);
         return mapToDetailsResponse(product, category);
     }
-
 
     // ── VIEW PRODUCTS BY CATEGORY ────────────────────────────
     public List<ProductSummaryResponse> getProductsByCategory(String slug) {
@@ -392,8 +405,6 @@ public class SellerProductService {
                 .collect(Collectors.toList());
     }
 
-
-
     // ── SEARCH PRODUCTS ──────────────────────────────────────
     public List<ProductSummaryResponse> searchProducts(String keyword,
                                                        String brand,
@@ -409,7 +420,7 @@ public class SellerProductService {
                 .collect(Collectors.toList());
     }
 
-
+    // ── GLOBAL SEARCH ────────────────────────────────────────
     public List<ProductSummaryResponse> globalSearch(String keyword) {
         if (keyword == null || keyword.isBlank()) {
             log.warn("Global search called with empty keyword");
@@ -417,7 +428,6 @@ public class SellerProductService {
         }
 
         log.info("Global search initiated for keyword: '{}'", keyword.trim());
-
         List<Product> results = productRepo.globalSearch(keyword.trim());
 
         if (results.isEmpty()) {
@@ -434,7 +444,6 @@ public class SellerProductService {
                 })
                 .collect(Collectors.toList());
     }
-
 
     // ── TOP TRENDING PRODUCTS ────────────────────────────────
     public List<ProductSummaryResponse> getTopTrendingProducts() {
@@ -459,9 +468,6 @@ public class SellerProductService {
                 })
                 .collect(Collectors.toList());
     }
-
-
-
 
     // ── LOW STOCK ALERT ──────────────────────────────────────
     public List<ProductSummaryResponse> getLowStockProducts(UUID sellerId, int threshold) {

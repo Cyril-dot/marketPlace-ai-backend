@@ -55,17 +55,6 @@ public class SecurityConfig {
                                 "/api/v1/sellers/register", "/api/v1/sellers/login",
                                 "/test/**"
                         ).permitAll()
-
-                        .requestMatchers("/api/meetings/join/guest").permitAll()
-                        .requestMatchers("/api/meetings/daily-token/guest").permitAll()
-                        .requestMatchers("/api/meetings/validate/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/meetings/{code}").permitAll()
-                        .requestMatchers("/api/meetings/**").authenticated()
-
-                        .requestMatchers("/api/v1/chat/**").authenticated()
-                        .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SHOP_OWNER")
-                        .requestMatchers("/api/v1/user/**").hasRole("USER")
-
                         .anyRequest().authenticated()
                 )
 

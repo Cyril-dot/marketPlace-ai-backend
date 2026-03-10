@@ -1,6 +1,5 @@
 package com.marketPlace.MarketPlace.Config.Security;
 
-
 import com.marketPlace.MarketPlace.entity.Repo.SellerRepo;
 import com.marketPlace.MarketPlace.entity.Repo.UserRepo;
 import jakarta.servlet.FilterChain;
@@ -70,21 +69,30 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
-            String token  = header.substring(7);
-            String email  = tokenService.getEmailFromAccessToken(token);
+            String token = header.substring(7);
+            String email = tokenService.getEmailFromAccessToken(token);
+            String role  = tokenService.getRoleFromAccessToken(token); // ✅ read role from JWT
 
-            var userOptional  = userRepo.findByEmail(email);
-            var adminOptional = adminRepo.findByEmail(email);
+            UserDetails userDetails;
 
-            if (userOptional.isEmpty() && adminOptional.isEmpty()) {
-                log.warn("❌ No user or admin found for email: {}", email);
-                filterChain.doFilter(request, response);
-                return;
+            if ("SELLER".equals(role)) {
+                var adminOptional = adminRepo.findByEmail(email);
+                if (adminOptional.isEmpty()) {
+                    log.warn("❌ No seller found for email: {}", email);
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+                userDetails = new AdminPrincipal(adminOptional.get());
+
+            } else {
+                var userOptional = userRepo.findByEmail(email);
+                if (userOptional.isEmpty()) {
+                    log.warn("❌ No user found for email: {}", email);
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+                userDetails = new UserPrincipal(userOptional.get());
             }
-
-            UserDetails userDetails = userOptional.isPresent()
-                    ? new UserPrincipal(userOptional.get())
-                    : new AdminPrincipal(adminOptional.get());
 
             UsernamePasswordAuthenticationToken authToken =
                     new UsernamePasswordAuthenticationToken(
